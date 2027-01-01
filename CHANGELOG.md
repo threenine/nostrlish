@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/threenine/nostrlish/compare/0.5.0...0.6.0) (2027-01-01)
+
+
+### Features
+
+* wait up to five minutes for the signer and keep its relays ([#87](https://github.com/threenine/nostrlish/issues/87)) ([9da29bc](https://github.com/threenine/nostrlish/commit/9da29bcc43d4db960bb5de23344069286d02c9ef))
+
 ## [0.5.0](https://github.com/threenine/obstrlish/compare/0.4.1...0.5.0) (2026-12-19)
 
 
