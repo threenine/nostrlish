@@ -40,8 +40,19 @@ export const CLIENT_METADATA = {
 /** Relays used for a nostrconnect:// code when the user has not chosen any. */
 export const DEFAULT_SIGNER_RELAYS = ["wss://relay.nsec.app"];
 
-/** How long to wait for the remote signer to answer one request. */
-export const SIGNER_REQUEST_TIMEOUT_MS = 60_000;
+/**
+ * How long to wait for the remote signer to answer one request. Long enough for the writer to
+ * notice, open and unlock a mobile signer: Symudol's notifications need the client to keep waiting,
+ * and Diogel's relay keeps a request for five minutes, so waiting longer than that doesn't help.
+ */
+export const SIGNER_APPROVAL_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * How long to wait for the signer's answer to `switch_relays` before connecting without it. Short,
+ * so a signer that ignores it doesn't hold up connecting; an answer that arrives later is still
+ * saved (`SignerManager`).
+ */
+export const SWITCH_RELAYS_WAIT_MS = 15_000;
 
 /** How long to wait for a signer to answer a nostrconnect:// code. */
 export const NOSTRCONNECT_WAIT_MS = 5 * 60_000;

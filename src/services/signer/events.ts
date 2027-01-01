@@ -16,6 +16,11 @@ export const KIND_LONG_FORM = 30023;
 export const KIND_BLOSSOM_AUTH = 24242;
 /** How long a Blossom upload authorisation stays valid. */
 export const BLOSSOM_AUTH_TTL_SECONDS = 5 * 60;
+/**
+ * The least validity a signed Blossom authorisation must have left to be sent. The writer has up to
+ * five minutes to approve it, as long as it lasts, so a late approval can leave it about to expire.
+ */
+export const BLOSSOM_AUTH_MIN_REMAINING_SECONDS = 30;
 
 export interface ArticleFields {
 	content: string;
@@ -81,6 +86,16 @@ export function buildBlossomUploadAuth(sha256Hex: string, nowSeconds: number, fi
 		],
 		content: fileName ? `Upload ${fileName}` : "Upload image",
 	};
+}
+
+/**
+ * True when a signed Blossom authorisation expires within BLOSSOM_AUTH_MIN_REMAINING_SECONDS of
+ * `nowSeconds`, or has no readable `expiration`: too late to send.
+ */
+export function authExpiresTooSoon(event: {tags: string[][]}, nowSeconds: number): boolean {
+	const expiration = Number(event.tags.find((tag) => tag[0] === "expiration")?.[1]);
+	if (!Number.isFinite(expiration)) return true;
+	return expiration - nowSeconds < BLOSSOM_AUTH_MIN_REMAINING_SECONDS;
 }
 
 /** The `Authorization` header for a signed Blossom event: `Nostr <base64 of the event JSON>`. */

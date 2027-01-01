@@ -142,4 +142,27 @@ describe("RemoteSigner", () => {
 		expect(await signer.getPublicKey()).toBe(userPubkey);
 		expect(sign).not.toHaveBeenCalled();
 	});
+
+	it("accepts answers the writer approved three minutes later, for signing, encrypting and decrypting", async () => {
+		vi.useFakeTimers();
+		try {
+			const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 3 * 60_000));
+			const bunker = {
+				signEvent: (t: EventTemplate) => later(finalizeEvent(t, userKey)),
+				nip44Encrypt: () => later("ciphertext"),
+				nip44Decrypt: () => later("plaintext"),
+				close: vi.fn(async () => {}),
+			} as unknown as BunkerSigner;
+			const signer = new RemoteSigner(bunker, userPubkey, passThrough);
+			const signing = signer.signEvent(template);
+			const encrypting = signer.nip44EncryptToSelf("plaintext");
+			const decrypting = signer.nip44DecryptFromSelf("ciphertext");
+			await vi.advanceTimersByTimeAsync(3 * 60_000);
+			expect((await signing).pubkey).toBe(userPubkey);
+			await expect(encrypting).resolves.toBe("ciphertext");
+			await expect(decrypting).resolves.toBe("plaintext");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

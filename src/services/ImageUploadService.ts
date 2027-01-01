@@ -2,8 +2,11 @@ import {requestUrl, TFile} from "obsidian";
 import NostrArticlePublishPlugin from "../../main";
 import {sha256} from "@noble/hashes/sha2.js";
 import {bytesToHex} from "@noble/hashes/utils.js";
-import {blossomAuthorizationHeader, buildBlossomUploadAuth} from "./signer/events";
+import {authExpiresTooSoon, blossomAuthorizationHeader, buildBlossomUploadAuth} from "./signer/events";
 import {blossomUrlProblem} from "./blossom";
+
+/** Why an image was not uploaded when the signer approved it with the authorisation about to expire. */
+export const BLOSSOM_APPROVED_TOO_LATE = "Your signer approved the image upload too late to use. Publish again.";
 
 export default class ImageUploadService {
 	private plugin: NostrArticlePublishPlugin;
@@ -36,6 +39,10 @@ export default class ImageUploadService {
 
 		const authTemplate = buildBlossomUploadAuth(hash, Math.floor(Date.now() / 1000), fileName);
 		const signedEvent = await this.plugin.signerManager.requireSigner().signEvent(authTemplate);
+		// The writer may approve up to five minutes later, as long as the authorisation lasts.
+		if (authExpiresTooSoon(signedEvent, Math.floor(Date.now() / 1000))) {
+			throw new Error(BLOSSOM_APPROVED_TOO_LATE);
+		}
 		const authHeader = blossomAuthorizationHeader(signedEvent);
 
 		try {

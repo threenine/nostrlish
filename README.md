@@ -80,6 +80,15 @@ Each publish asks your signer to approve, so on a phone you switch to the signer
 the background, your phone may close its connection to the signer, and the signer's answer can be lost. Nostrlish
 then tells you "Your signer's answer did not reach Nostrlish". Nothing was published: select **Publish** again.
 
+Nostrlish waits up to five minutes for your signer to approve each request, so you have time to open and unlock it.
+The notice that says what it's waiting for has a **Cancel** button if you'd rather stop. If your signer approves an
+image upload only at the very end of the wait, the upload's permission is about to expire, so Nostrlish doesn't use
+it and asks you to publish again.
+
+Symudol on iPhone can notify you when a request is waiting. Turn on its notifications before you connect: a connection
+made before that can't notify you, so connect again. If Symudol has another identity selected, it refuses, and
+Nostrlish shows you what Symudol said.
+
 **Signer relays** are the relays named in the connection code, as a comma-separated list of `wss://` addresses. The
 default is `wss://relay.nsec.app`. Your signer must be able to reach them. They are used to talk to your signer, not
 to publish.
