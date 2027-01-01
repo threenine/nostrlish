@@ -5,7 +5,13 @@ import type {ArticleFields} from "../../services/signer/events";
 import {describePublishOutcome, relayLabel, relayListProblem} from "../../services/relayList";
 import ImageUploadService from "../../services/ImageUploadService";
 import {basename, extname} from "../../services/vaultPaths";
-import {isSignerProblem, SIGNER_ENDED_NOTICE, SignerReplyMissedError} from "../../services/signer/errors";
+import {
+	isSignerProblem,
+	SIGNER_ENDED_NOTICE,
+	SignerIdentityNotSelectedError,
+	SignerReplyMissedError,
+	SignerRequestCancelledError,
+} from "../../services/signer/errors";
 import {stringListProperty, stringProperty} from "../../services/frontmatter";
 import {
 	applyPublishedState,
@@ -214,7 +220,9 @@ export default class Publish extends Modal {
 			} catch (e) {
 				console.error("Nostrlish: uploading the feature image failed", e);
 				new Notice(
-					isSignerProblem(e)
+					e instanceof SignerRequestCancelledError
+						? "Cancelled. The feature image was not uploaded."
+						: isSignerProblem(e)
 						? `❌ The feature image was not uploaded. ${e.message}`
 						: `❌ Feature image upload failed: ${e instanceof Error ? e.message : String(e)}`,
 					isSignerProblem(e) ? 15_000 : undefined,
@@ -464,7 +472,9 @@ export default class Publish extends Modal {
 						} catch (error) {
 							console.error("Saving the draft failed:", error);
 							new Notice(
-								isSignerProblem(error)
+								error instanceof SignerRequestCancelledError
+									? "Cancelled. The draft was not saved."
+									: isSignerProblem(error)
 									? `❌ The draft was not saved. ${error.message}`
 									: `❌ The draft was not saved: ${error instanceof Error ? error.message : error} ` +
 									"If your signer refused, disconnect it in the Nostrlish settings and connect it again to allow drafts.",
@@ -567,7 +577,9 @@ export default class Publish extends Modal {
 						} catch (error) {
 							console.error("Nostrlish: publishing failed", error);
 							new Notice(
-								error instanceof SignerReplyMissedError
+								error instanceof SignerRequestCancelledError
+									? "Cancelled. Nothing was published."
+									: error instanceof SignerReplyMissedError || error instanceof SignerIdentityNotSelectedError
 									? `❌ Nothing was published. ${error.message}`
 									: `❌ ${error instanceof Error ? error.message : String(error)}`,
 								isSignerProblem(error) ? 15_000 : undefined,

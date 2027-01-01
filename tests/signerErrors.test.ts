@@ -29,18 +29,23 @@ import {finalizeEvent, generateSecretKey, getPublicKey} from "nostr-tools";
 import type NostrArticlePublishPlugin from "../main";
 import {
 	isConnectionEndedRefusal,
+	isIdentityNotSelectedRefusal,
 	isReplyMissed,
 	isSignerProblem,
 	SIGNER_ENDED_NOTICE,
 	SIGNER_REPLY_MISSED_NOTICE,
 	SignerConnectionEndedError,
+	SignerIdentityNotSelectedError,
 	SignerReplyMissedError,
+	SignerRequestCancelledError,
 } from "../src/services/signer/errors";
 import {SignerManager} from "../src/services/signer/SignerManager";
 import {buildBlossomUploadAuth} from "../src/services/signer/events";
 
 const NOT_CONNECTED = "Not connected: connect with a connection token first";
 const EXPIRED = "This connection has expired";
+const NOT_SELECTED =
+	"This connection belongs to an identity that is not selected in Symudol. Select it there and try again.";
 const SUBSCRIPTION_CLOSED = "nostr-tools/nip46: subscription to the remote signer was closed";
 const TIMED_OUT = 'nostr-tools/nip46: timeout after 60000ms waiting for "sign_event"';
 
@@ -62,6 +67,33 @@ describe("isConnectionEndedRefusal", () => {
 		]) {
 			expect(isConnectionEndedRefusal(message)).toBe(false);
 		}
+	});
+});
+
+describe("isIdentityNotSelectedRefusal", () => {
+	it("recognises Symudol's refusal for an identity that is not selected", () => {
+		expect(isIdentityNotSelectedRefusal(NOT_SELECTED)).toBe(true);
+		expect(isIdentityNotSelectedRefusal(`  ${NOT_SELECTED}\n`)).toBe(true);
+		// Matched by its start, so a changed ending is still recognised.
+		expect(isIdentityNotSelectedRefusal("This connection belongs to an identity that is not selected in Symudol.")).toBe(true);
+	});
+
+	it("leaves other refusals alone, and is never taken for an ended connection", () => {
+		for (const message of [NOT_CONNECTED, EXPIRED, "permission denied", TIMED_OUT, ""]) {
+			expect(isIdentityNotSelectedRefusal(message)).toBe(false);
+		}
+		expect(isConnectionEndedRefusal(NOT_SELECTED)).toBe(false);
+		expect(isReplyMissed(NOT_SELECTED)).toBe(false);
+	});
+});
+
+describe("SignerIdentityNotSelectedError", () => {
+	it("shows Symudol's reason in its own words, as a signer problem", () => {
+		const error = new SignerIdentityNotSelectedError(NOT_SELECTED);
+		expect(error.message).toBe(`Your signer refused: "${NOT_SELECTED}"`);
+		expect(error.signerMessage).toBe(NOT_SELECTED);
+		expect(isSignerProblem(error)).toBe(true);
+		expect(isSignerProblem(new SignerRequestCancelledError())).toBe(true);
 	});
 });
 
@@ -100,6 +132,7 @@ describe("SignerReplyMissedError", () => {
 		const error = new SignerReplyMissedError(TIMED_OUT);
 		expect(error.message).toBe(SIGNER_REPLY_MISSED_NOTICE);
 		expect(error.message).toContain("background");
+		expect(error.message).toContain("within five minutes");
 		expect(error.signerMessage).toBe(TIMED_OUT);
 		expect(isSignerProblem(error)).toBe(true);
 		expect(isSignerProblem(new SignerConnectionEndedError(NOT_CONNECTED))).toBe(true);
@@ -169,6 +202,19 @@ describe("SignerManager after the signer ends the connection", () => {
 			expect(manager.status().kind).toBe("remote");
 			expect(manager.isReady()).toBe(true);
 		}
+	});
+
+	it("reports Symudol's refusal in its own words, without marking the connection ended", async () => {
+		bunkerBehaviour.signEvent = async () => {
+			throw new Error(NOT_SELECTED);
+		};
+		const {manager} = managerWithSession();
+		await manager.restore();
+		const failure = manager.requireSigner().signEvent(template);
+		await expect(failure).rejects.toBeInstanceOf(SignerIdentityNotSelectedError);
+		await expect(failure).rejects.toThrow(NOT_SELECTED);
+		expect(manager.status().kind).toBe("remote");
+		expect(manager.isReady()).toBe(true);
 	});
 
 	it("keeps the ended state when a later answer goes missing", async () => {
