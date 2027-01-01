@@ -192,3 +192,9 @@
 .publish-identifier-help.mod-warning {
 	color: var(--text-error);
 }
+
+/* The Cancel button in a notice that waits for the remote signer. */
+.obstrlish-notice-cancel {
+	display: block;
+	margin-top: var(--size-4-2);
+}

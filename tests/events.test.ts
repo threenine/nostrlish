@@ -1,5 +1,7 @@
 import {describe, expect, it} from "vitest";
 import {
+	authExpiresTooSoon,
+	BLOSSOM_AUTH_MIN_REMAINING_SECONDS,
 	BLOSSOM_AUTH_TTL_SECONDS,
 	blossomAuthorizationHeader,
 	buildArticleEvent,
@@ -84,6 +86,26 @@ describe("buildBlossomUploadAuth", () => {
 	it("rejects anything but a SHA-256 hex digest", () => {
 		expect(() => buildBlossomUploadAuth("abc", NOW)).toThrow();
 		expect(() => buildBlossomUploadAuth("C".repeat(64), NOW)).toThrow();
+	});
+});
+
+describe("authExpiresTooSoon", () => {
+	const auth = buildBlossomUploadAuth(SHA, NOW);
+
+	it("lets an authorisation approved three minutes later be sent", () => {
+		expect(authExpiresTooSoon(auth, NOW + 3 * 60)).toBe(false);
+	});
+
+	it("says an authorisation is too late to send with under 30 seconds left", () => {
+		const lastMoment = NOW + BLOSSOM_AUTH_TTL_SECONDS - BLOSSOM_AUTH_MIN_REMAINING_SECONDS;
+		expect(authExpiresTooSoon(auth, lastMoment)).toBe(false);
+		expect(authExpiresTooSoon(auth, lastMoment + 1)).toBe(true);
+		expect(authExpiresTooSoon(auth, NOW + BLOSSOM_AUTH_TTL_SECONDS + 60)).toBe(true);
+	});
+
+	it("says an authorisation with no readable expiration is too late to send", () => {
+		expect(authExpiresTooSoon({tags: [["t", "upload"]]}, NOW)).toBe(true);
+		expect(authExpiresTooSoon({tags: [["expiration", "soon"]]}, NOW)).toBe(true);
 	});
 });
 

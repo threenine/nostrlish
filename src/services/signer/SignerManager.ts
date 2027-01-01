@@ -4,18 +4,21 @@ import {BunkerSigner, BunkerSignerParams, createNostrConnectURI, parseBunkerInpu
 import type NostrArticlePublishPlugin from "../../../main";
 import {withPendingNotice} from "../../ui/pending";
 import {PublishSigner} from "./PublishSigner";
+import {askForRelays} from "./relaySwitch";
 import {RemoteSigner} from "./RemoteSigner";
 import {
 	canSaveDrafts,
 	CLIENT_METADATA,
+	isRelayUrl,
 	newSessionId,
 	NOSTRCONNECT_WAIT_MS,
 	parseClientSecret,
 	parseSession,
 	REQUESTED_PERMS,
 	secretIdFor,
-	SIGNER_REQUEST_TIMEOUT_MS,
+	SIGNER_APPROVAL_TIMEOUT_MS,
 	signerRelaysOrDefault,
+	SWITCH_RELAYS_WAIT_MS,
 	toHexString,
 } from "./session";
 
@@ -117,7 +120,7 @@ export class SignerManager {
 		const clientSecret = generateSecretKey();
 		const bunker = BunkerSigner.fromBunker(clientSecret, pointer, this.bunkerParams());
 		try {
-			await withPendingNotice("Waiting for your signer to approve the connection…", () =>
+			await withPendingNotice("Open your signer to approve the connection.", () =>
 				bunker.sendRequest("connect", [
 					pointer.pubkey,
 					pointer.secret ?? "",
@@ -125,9 +128,10 @@ export class SignerManager {
 					JSON.stringify(CLIENT_METADATA),
 				]),
 			);
-			await bunker.switchRelays();
+			const relays = await askForRelays(bunker, SWITCH_RELAYS_WAIT_MS);
 			const userPubkey = await bunker.getPublicKey();
 			await this.saveSession(clientSecret, bunker, userPubkey);
+			this.saveLateRelays(bunker, relays);
 		} catch (error) {
 			await bunker.close();
 			throw error;
@@ -152,8 +156,12 @@ export class SignerManager {
 			try {
 				const bunker = await BunkerSigner.fromURI(clientSecret, uri, this.bunkerParams(), abort.signal);
 				try {
+					// skipSwitchRelays: nostr-tools would wait only a second for the answer, and an
+					// answer after that changed the relays after they were saved.
+					const relays = await askForRelays(bunker, SWITCH_RELAYS_WAIT_MS);
 					const userPubkey = await bunker.getPublicKey();
 					await this.saveSession(clientSecret, bunker, userPubkey);
+					this.saveLateRelays(bunker, relays);
 				} catch (error) {
 					await bunker.close();
 					throw error;
@@ -213,6 +221,27 @@ export class SignerManager {
 		this.signer = this.remoteSigner(bunker, userPubkey);
 	}
 
+	/**
+	 * When the signer's answer to `switch_relays` comes after the wait, nostr-tools moves to the new
+	 * relays then, after the session was saved. Saves them too, so they are still used after a
+	 * restart, as long as this signer is still the current one. Only ws(s) addresses are kept: a
+	 * saved session with any other is not restored.
+	 */
+	private saveLateRelays(bunker: BunkerSigner, relays: {answered: boolean; answer: Promise<boolean>}): void {
+		if (relays.answered) return;
+		void relays.answer.then(async (moved) => {
+			if (!moved || this.bunker !== bunker) return;
+			const session = parseSession(this.plugin.configuration.signer);
+			if (!session || session.bunkerPubkey !== bunker.bp.pubkey) return;
+			const relayUrls = bunker.bp.relays.filter(isRelayUrl);
+			if (relayUrls.length === 0) return;
+			this.plugin.configuration.signer = {...session, relays: relayUrls};
+			await this.plugin.saveConfiguration();
+		}).catch((error: unknown) => {
+			console.warn("Nostrlish: saving the signer's new relays failed", error);
+		});
+	}
+
 	private remoteSigner(bunker: BunkerSigner, userPubkey: string): RemoteSigner {
 		return new RemoteSigner(bunker, userPubkey, withPendingNotice, (ended) => {
 			// Only the current signer changes the session's state, not one replaced since.
@@ -243,7 +272,9 @@ export class SignerManager {
 
 	private bunkerParams(): BunkerSignerParams {
 		return {
-			timeout: SIGNER_REQUEST_TIMEOUT_MS,
+			timeout: SIGNER_APPROVAL_TIMEOUT_MS,
+			// Asked for by askForRelays instead, with a wait of our own, before the session is saved.
+			skipSwitchRelays: true,
 			onauth: (url: string) => openAuthUrl(url),
 		};
 	}

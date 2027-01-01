@@ -2,7 +2,14 @@ import type {EventTemplate, VerifiedEvent} from "nostr-tools";
 import type {BunkerSigner} from "nostr-tools/nip46";
 import {PublishSigner} from "./PublishSigner";
 import {checkSignedEvent} from "./verify";
-import {isConnectionEndedRefusal, isReplyMissed, SignerConnectionEndedError, SignerReplyMissedError} from "./errors";
+import {
+	isConnectionEndedRefusal,
+	isIdentityNotSelectedRefusal,
+	isReplyMissed,
+	SignerConnectionEndedError,
+	SignerIdentityNotSelectedError,
+	SignerReplyMissedError,
+} from "./errors";
 
 export type PendingRunner = <T>(message: string, work: () => Promise<T>) => Promise<T>;
 
@@ -26,7 +33,7 @@ export class RemoteSigner implements PublishSigner {
 
 	async signEvent(template: EventTemplate): Promise<VerifiedEvent> {
 		const signed = await this.pending(
-			`Waiting for your signer to approve ${describeKind(template.kind)}…`,
+			`Open your signer to approve ${describeKind(template.kind)}.`,
 			() => this.request(() => this.bunker.signEvent(template)),
 		);
 		checkSignedEvent(template, signed, this.userPubkey);
@@ -35,7 +42,7 @@ export class RemoteSigner implements PublishSigner {
 
 	async nip44EncryptToSelf(plaintext: string): Promise<string> {
 		const encrypted = await this.pending(
-			"Waiting for your signer to encrypt the draft…",
+			"Open your signer to encrypt the draft.",
 			() => this.request(() => this.bunker.nip44Encrypt(this.userPubkey, plaintext)),
 		);
 		if (typeof encrypted !== "string" || encrypted === "" || encrypted === plaintext) {
@@ -46,7 +53,7 @@ export class RemoteSigner implements PublishSigner {
 
 	async nip44DecryptFromSelf(ciphertext: string): Promise<string> {
 		return this.pending(
-			"Waiting for your signer to read your private relay list…",
+			"Open your signer to read your private relay list.",
 			() => this.request(() => this.bunker.nip44Decrypt(this.userPubkey, ciphertext)),
 		);
 	}
@@ -54,8 +61,9 @@ export class RemoteSigner implements PublishSigner {
 	/**
 	 * Sends one request to the signer. A refusal because the signer has ended the connection
 	 * becomes a SignerConnectionEndedError, so callers report it as that rather than as whatever
-	 * they were doing. An answer that never arrived becomes a SignerReplyMissedError, and leaves the
-	 * connection's state alone. Every other error passes through unchanged.
+	 * they were doing. A refusal because another identity is selected in the signer becomes a
+	 * SignerIdentityNotSelectedError, and an answer that never arrived a SignerReplyMissedError;
+	 * both leave the connection's state alone. Every other error passes through unchanged.
 	 */
 	private async request<T>(send: () => Promise<T>): Promise<T> {
 		let result: T;
@@ -66,6 +74,10 @@ export class RemoteSigner implements PublishSigner {
 			if (isConnectionEndedRefusal(message)) {
 				this.onConnectionState(true);
 				throw new SignerConnectionEndedError(message);
+			}
+			// The connection still works once the writer selects its identity: not ended.
+			if (isIdentityNotSelectedRefusal(message)) {
+				throw new SignerIdentityNotSelectedError(message);
 			}
 			if (isReplyMissed(message)) {
 				throw new SignerReplyMissedError(message);

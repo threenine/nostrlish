@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {finalizeEvent, generateSecretKey} from "nostr-tools";
 import type {EventTemplate} from "nostr-tools";
 
@@ -11,12 +11,16 @@ vi.mock("obsidian", () => ({
 	},
 }));
 
-import ImageUploadService, {blobDescriptorUrl} from "../src/services/ImageUploadService";
+import ImageUploadService, {BLOSSOM_APPROVED_TOO_LATE, blobDescriptorUrl} from "../src/services/ImageUploadService";
 
 const key = generateSecretKey();
 
-/** A plugin with a saved Blossom address and a signer that records what it is asked to sign. */
-function service(blossomServerURL: string) {
+/**
+ * A plugin with a saved Blossom address and a signer that records what it is asked to sign. With
+ * `approveAfterSeconds`, the clock moves on that far before the signer answers, as when the writer
+ * approves late.
+ */
+function service(blossomServerURL: string, approveAfterSeconds = 0) {
 	const signed: EventTemplate[] = [];
 	const plugin = {
 		configuration: {blossomServerURL},
@@ -24,6 +28,7 @@ function service(blossomServerURL: string) {
 			requireSigner: () => ({
 				signEvent: async (template: EventTemplate) => {
 					signed.push(template);
+					if (approveAfterSeconds > 0) vi.setSystemTime(Date.now() + approveAfterSeconds * 1000);
 					return finalizeEvent(template, key);
 				},
 			}),
@@ -40,6 +45,26 @@ beforeEach(() => {
 });
 
 describe("uploadBinary", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("uploads when the signer approves three minutes after it was asked", async () => {
+		vi.useFakeTimers({toFake: ["Date"]});
+		const {upload, signed} = service("https://blossom.example.com", 3 * 60);
+		expect(await upload.uploadBinary(image, "a.png")).toBe("https://blossom.example.com/abc.png");
+		expect(signed).toHaveLength(1);
+		expect(requests).toHaveLength(1);
+	});
+
+	it("does not send an authorisation the signer approved too late", async () => {
+		vi.useFakeTimers({toFake: ["Date"]});
+		const {upload, signed} = service("https://blossom.example.com", 5 * 60 - 10);
+		await expect(upload.uploadBinary(image, "a.png")).rejects.toThrow(BLOSSOM_APPROVED_TOO_LATE);
+		expect(signed).toHaveLength(1);
+		expect(requests).toEqual([]);
+	});
+
 	it("refuses a plain http address saved by an earlier version, before anything is signed or sent", async () => {
 		const {upload, signed} = service("http://blossom.example.com");
 		await expect(upload.uploadBinary(image, "a.png")).rejects.toThrow(/https:\/\/.*Change it in the Nostrlish settings/);

@@ -2,6 +2,7 @@ import NostrArticlePublishPlugin from "../../main";
 import {SimplePool, verifyEvent} from "nostr-tools";
 import type {Event, EventTemplate, Filter, VerifiedEvent} from "nostr-tools";
 import {ArticleFields, buildArticleEvent, KIND_LONG_FORM} from "./signer/events";
+import {SIGNER_APPROVAL_TIMEOUT_MS} from "./signer/session";
 import {DISCOVERY_RELAYS, KIND_RELAY_LIST, lookupResult, relayLabel, RelayListResult, uniqueRelays} from "./relayList";
 import {
 	buildBlankDraftWrap,
@@ -20,8 +21,11 @@ const LOOKUP_CONNECT_TIMEOUT_MS = 4_000;
 const LOOKUP_QUERY_TIMEOUT_MS = 4_000;
 /** How long to wait for one relay to accept an article. */
 const PUBLISH_TIMEOUT_MS = 15_000;
-/** How long to wait when a relay may ask for a login, which the writer approves in their signer. */
-const LOGIN_PUBLISH_TIMEOUT_MS = 90_000;
+/**
+ * How long to wait when a relay may ask for a login, which the writer approves in their signer:
+ * longer than the signer is given to answer, so the login is not cut off first.
+ */
+const LOGIN_PUBLISH_TIMEOUT_MS = SIGNER_APPROVAL_TIMEOUT_MS + 30_000;
 
 type PoolRelay = Awaited<ReturnType<SimplePool["ensureRelay"]>>;
 
